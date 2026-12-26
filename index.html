@@ -90,12 +90,13 @@ if(!S.acc.length&&k!=='acc'&&(isMov(k)||k==='rec')){msg='Primero agregue una cue
 if((k==='aporte'||k==='retiro')&&!S.goal.length){msg='Primero cree un fondo de ahorro.';view='ahorros';return render()}
 if(k==='abono'&&!S.debt.length){msg='Primero registre una deuda.';view='deudas';return render()}
 const o=S[coll(k)].find(x=>x.id===id)||{date:k==='goal'?'':hoy(),month:mes,next:hoy(),freq:'Mensual',...pre},d=$('#dlg');
-d.innerHTML=`<form><h2>${id?'Editar':'Agregar'}: ${T[k]||{acc:'cuenta',goal:'fondo',debt:'deuda',bud:'presupuesto',rec:'recurrencia',pend:'pago pendiente'}[k]}</h2>${forms[k].map(([f,l,t='text',op])=>`<label>${l}${op?' (opcional)':''}${typeof t==='function'?`<select name="${f}">${t().map(([v,x])=>`<option value="${esc(v)}" ${o[f]===v?'selected':''}>${esc(x)}</option>`).join('')}</select>`:`<input name="${f}" type="${t}" ${t==='number'?'step="0.01"':'maxlength="200"'} value="${esc(o[f])}" ${op?'':'required'}>`}</label>`).join('')}<p class="bad" id="err" role="alert"></p><div class="f"><button class="p">Guardar</button><button type="button" data-x>Cancelar</button></div></form>`;
+d.innerHTML=`<form><h2>${id?'Editar':'Agregar'}: ${T[k]||{acc:'cuenta',goal:'fondo',debt:'deuda',bud:'presupuesto',rec:'recurrencia',pend:'pago pendiente'}[k]}</h2>${forms[k].map(([f,l,t='text',op])=>`<label>${l}${op?' (opcional)':''}${typeof t==='function'?`<select name="${f}">${((l)=>f==='cat'&&o.cat&&!l.some(c=>c[0]===o.cat)?[...l,[o.cat,o.cat]]:l)(t()).map(([v,x])=>`<option value="${esc(v)}" ${o[f]===v?'selected':''}>${esc(x)}</option>`).join('')}</select>`:`<input name="${f}" type="${t}" ${t==='number'?'step="0.01"':'maxlength="200"'} value="${esc(o[f])}" ${op?'':'required'}>`}</label>`).join('')}<p class="bad" id="err" role="alert"></p><div class="f"><button class="p">Guardar</button><button type="button" data-x>Cancelar</button></div></form>`;
 let dup=false;d.querySelector('[data-x]').onclick=()=>d.close();
 d.querySelector('form').onsubmit=e=>{e.preventDefault();const v=Object.fromEntries(new FormData(e.target));
 for(const [f,,t] of forms[k])if(t==='number')v[f]=v[f]===''?0:rnd(+v[f]);
 const x={...o,...v,id:id||uid()};if(isMov(k))x.type=k;
 if(k==='transfer')x.n='Transferencia';if(k==='aporte'||k==='retiro')x.n=T[k]+': '+nom('goal',x.goal);if(k==='abono')x.n='Abono: '+nom('debt',x.debt);
+if(k==='rec'&&!S.cats[x.type==='ingreso'?'i':'g'].includes(x.cat))return $('#err').textContent='Elija una categoría de '+x.type+'.';
 if(k==='rec')x.dia=+x.next.slice(8);
 const M=S.mov.filter(m=>m.id!==id),no=t=>$('#err').textContent=t;
 for(const f of ['amt','meta','total'])if(f in v&&!(v[f]>0))return no('El monto debe ser mayor que cero.');
@@ -103,6 +104,7 @@ if(k==='transfer'&&x.acc===x.to)return no('Elija dos cuentas distintas.');
 if((k==='transfer'||k==='aporte'||k==='abono')){const a=S.acc.find(a=>a.id===x.acc);if(a.t!=='Tarjeta'&&x.amt>saldo(a,M))return no('Saldo insuficiente en la cuenta.')}
 if(k==='retiro'&&x.amt>ahorro({id:x.goal},M))return no('El fondo no tiene tanto ahorrado.');
 if(k==='abono'&&x.amt>debe(S.debt.find(y=>y.id===x.debt),M))return no('El abono supera el saldo pendiente.');
+if((k==='aporte'||k==='retiro')&&S.goal.some(g=>ahorro(g,[...M,x])<0))return no('El fondo quedaría en negativo por los retiros ya registrados.');
 if(k==='debt'&&id&&x.total<x.total-debe(x))return no('El monto es menor que lo ya abonado.');
 if(k==='bud'&&S.bud.some(b=>b.id!==id&&b.cat===x.cat&&b.month===x.month))return no('Ya existe ese presupuesto.');
 if(!id&&!dup&&isMov(k)&&M.some(m=>m.type===k&&m.date===x.date&&m.amt===x.amt&&m.n===x.n&&m.acc===x.acc)){dup=true;return no('Parece duplicado. Presione Guardar otra vez para confirmar.')}
@@ -160,7 +162,7 @@ else if('copy'in d){const x=new Date(mes+'-15T12:00');x.setMonth(x.getMonth()-1)
 else if(d.addcat){const k=d.addcat,v=$('#cat-'+k).value.trim();if(v&&!S.cats[k].some(c=>c.toLowerCase()===v.toLowerCase()))S.cats[k].push(v)}
 else if(d.rmcat){const [k,i]=d.rmcat.split('|');S.cats[k].splice(+i,1)}
 else if('backup'in d||'csv'in d){const q=v=>'"'+String(v??'').replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"';
-try{await downloads.save('csv'in d?{filename:'finanzas.csv',data:'\ufeff'+[['Fecha','Tipo','Descripción','Categoría','Cuenta','Monto'],...filtrados().map(m=>[fd(m.date),T[m.type],m.n,m.cat,nom('acc',m.acc),String(m.amt).replace('.',',')])].map(r=>r.map(q).join(';')).join('\r\n')}:{filename:'respaldo-finanzas-'+hoy()+'.json',data:JSON.stringify(S)})}catch(err){msg='No se completó la descarga.'}}
+try{await downloads.save('csv'in d?{filename:'finanzas.csv',data:'\ufeff'+[['Fecha','Tipo','Descripción','Categoría','Cuenta','Monto'],...(view==='movimientos'?filtrados():S.mov).map(m=>[fd(m.date),T[m.type],m.n,m.cat,nom('acc',m.acc),String(m.amt).replace('.',',')])].map(r=>r.map(q).join(';')).join('\r\n')}:{filename:'respaldo-finanzas-'+hoy()+'.json',data:JSON.stringify(S)})}catch(err){msg='No se completó la descarga.'}}
 else return;save();render()});
 document.addEventListener('change',async e=>{const t=e.target;
 if(t.id==='mes'){if(t.value)mes=t.value}else if(t.dataset.f){F[t.dataset.f]=t.value}
